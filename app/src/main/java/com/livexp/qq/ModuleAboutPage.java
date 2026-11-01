@@ -475,10 +475,11 @@ public final class ModuleAboutPage {
     /** 「实况检测大小阈值」滑块区块:100KB~10MB、步进 100KB,松手保存;QQ 进程页与独立 App 页共用。 */
     private static String thresholdSection() {
         long kb = ThresholdConfig.get() / 1024;
+        String defKb = fmtKb(ThresholdConfig.DEFAULT_BYTES / 1024);
         return "<div class='sec'>"
                 + "<div class='secH'>实况检测大小阈值<span class='tag'>可调</span>"
-                + "<a class='thReset' href='#' id='thReset'>恢复默认 1MB</a></div>"
-                + "<div class='secTip'>文件大小 ≥ 阈值才会进入实况扫描与原图反查,默认 1MB(与旧版一致)。"
+                + "<a class='thReset' href='#' id='thReset'>恢复默认 " + defKb + "</a></div>"
+                + "<div class='secTip'>文件大小 ≥ 阈值才会进入实况扫描与原图反查,默认 " + defKb + "。"
                 + "松手即保存、即时生效,无需重启 QQ。<br>"
                 + "<b>注意:</b>调小阈值会让更多文件进入扫描,提高 CPU 占用与耗电(大量小文件扫描可能明显发热),"
                 + "没有需要请保持默认。</div>"
@@ -498,6 +499,7 @@ public final class ModuleAboutPage {
 
     /** 长按顶部图案:430ms 后触发 3 秒渐快震动(Android 侧执行),松手/滑走即停。 */
     private static String script() {
+        long defKb = ThresholdConfig.DEFAULT_BYTES / 1024;
         return "<script>"
                 + "function livexpState(active,ver){"
                 + "document.body.classList.toggle('off',!active);"
@@ -526,7 +528,7 @@ public final class ModuleAboutPage {
                 + "thS.addEventListener('touchend',function(){thTouch=false;},{passive:true});"
                 + "var thR=document.getElementById('thReset');"
                 + "if(thR)thR.addEventListener('click',function(e){e.preventDefault();"
-                + "thS.value=1024;thV.textContent=fmtKb(1024);thSave();});"
+                + "thS.value=" + defKb + ";thV.textContent=fmtKb(" + defKb + ");thSave();});"
                 + "}"
                 // 独立 App 收到 QQ 进程心跳里的权威阈值时同步滑块(拖动中/待确认时不打扰)
                 + "function livexpThreshold(bytes){"

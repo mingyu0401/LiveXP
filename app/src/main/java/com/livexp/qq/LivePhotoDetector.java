@@ -24,14 +24,14 @@ import de.robv.android.xposed.XposedHelpers;
 /**
  * 实况图片(动态照片)判定。元数据路线(PicElement 字段 dump 校准)已确认没有字段级判据,
  * QQ 接收方自身也不识别实况,故采用文件级判定:
- * 本地文件 >= 检测阈值(默认 1MB,模块设置页可调)且具备动态照片特征 ——
+ * 本地文件 >= 检测阈值(默认 300KB,模块设置页可调)且具备动态照片特征 ——
  *  1. 头部 XMP 标记 MicroVideo / MotionPhoto(Android 动态照片)
  *  2. 尾部三星 MotionPhoto_Data 标记
  *  3. 苹果实况图:JPEG 内嵌 QuickTime MOV(文件中出现 ftyp 盒,流式全文件搜索)
  */
 public final class LivePhotoDetector {
 
-    /** 实况检测大小阈值(字节,模块设置页可调,默认 1MB):文件 ≥ 阈值才进入扫描/反查。 */
+    /** 实况检测大小阈值(字节,模块设置页可调,默认 300KB):文件 ≥ 阈值才进入扫描/反查。 */
     public static long minDetectBytes() {
         return ThresholdConfig.get();
     }

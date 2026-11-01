@@ -7,8 +7,8 @@ import java.io.FileWriter;
 
 /**
  * 实况检测大小阈值的单一数据源:文件 ≥ 阈值才进入实况扫描/原图反查。
- * 一行纯字节数(如 1048576)存在模块自有目录,QQ 进程与独立 App 都读写;
- * 缺失/损坏/越界一律回退默认 1MB,不抛异常。
+ * 一行纯字节数(如 307200)存在模块自有目录,QQ 进程与独立 App 都读写;
+ * 缺失/损坏/越界一律回退默认 300KB,不抛异常。
  * 读取走进程内缓存 + lastModified/length 限频 stat:检测热路径不每次碰盘,
  * 文件被改(滑块保存或手改)最迟 1 秒内自动生效,无需重启 QQ。
  */
@@ -16,7 +16,7 @@ public final class ThresholdConfig {
 
     public static final long MIN_BYTES = 100L * 1024L;
     public static final long MAX_BYTES = 10L * 1024L * 1024L;
-    public static final long DEFAULT_BYTES = 1024L * 1024L;
+    public static final long DEFAULT_BYTES = 300L * 1024L;
 
     static final File FILE = new File(
             "/sdcard/Android/data/com.tencent.mobileqq/LiveXP/detect_threshold.txt");
