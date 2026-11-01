@@ -9,6 +9,7 @@ LiveXP是一个实现 QQ 实况功能的开源 Xposed 模块.
 
 [![GitHub release](https://img.shields.io/github/release/mingyu0401/LiveXP.svg)](https://github.com/mingyu0401/LiveXP/releases/latest)
 ![QQ群](https://img.shields.io/badge/QQ%E7%BE%A4-923820659-12b7f5)
+[![LSPosed](https://img.shields.io/badge/LSPosed-模块页-EA80FF)](https://modules.lsposed.org/module/io.github.mingyu0401.livexp)
 
 > **当前版本 v1.70**(versionCode 86)
 >
@@ -50,6 +51,9 @@ v1.60 起可在模块设置页调整检测阈值:QQ 设置 → 「LiveXP 模块�
 LSPosed 里启用模块并勾选 QQ 作用域,重启 QQ:
 - 在QQ内发/收几张Android实况图片的原图,享受官方QQ鸽了不知道多久的实况功能吧!
 - QQ 设置页出现「LiveXP 模块」入口,点进关于页有一些信息
+- 也可以直接在 [LSPosed 模块页](https://modules.lsposed.org/module/io.github.mingyu0401.livexp) 安装/更新,不用手动找 APK
+
+> **包名说明**:自 v1.70 起 applicationId 是 `io.github.mingyu0401.livexp`(LSPosed 要求包名对应作者可验证的命名空间)。更早以 `com.livexp.qq` 分发的是同一套代码的旧包名,两者会被系统当成两个 App,建议卸载旧包名版本,并在 LSPosed 里重新勾选 QQ 作用域。
 > **发送提示**:必须在QQ发送/接收**实况照片原图**。不要压缩图片,也不要通过系统「分享」把图片发到 QQ(一加相册分享到 QQ 会破坏实况数据,模块将识别不到。)
 
 ## 解析实况(发送)

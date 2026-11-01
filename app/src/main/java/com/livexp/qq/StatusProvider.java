@@ -15,7 +15,7 @@ import android.os.Bundle;
  */
 public class StatusProvider extends ContentProvider {
 
-    public static final String AUTHORITY = "com.livexp.qq.status";
+    public static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".status";
 
     @Override
     public boolean onCreate() {

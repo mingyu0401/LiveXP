@@ -12,7 +12,7 @@ Hook Android QQ（NT 内核，版本会自动更新，当前 9.3.75+），实现
 
 ## 2. 环境与流程
 
-- 仓库：`C:\Users\Elaina\OneDrive-Elaina.MingYu\Desktop\QoderPlay\LiveXP`，纯 Java + AGP，包名 `com.livexp.qq`，minSdk 27 / target 36
+- 仓库：`C:\Users\Elaina\OneDrive-Elaina.MingYu\Desktop\QoderPlay\LiveXP`，纯 Java + AGP，namespace `com.livexp.qq`（applicationId 自 v1.70 起为 `io.github.mingyu0401.livexp`，LSPosed 上架要求），minSdk 27 / target 36
 - 设备：一加 15（PLK110），1272x2772，已装 LSPosed 2.2.1(7925, Zygisk, 管理器隐藏模式)
 - adb：`C:\Users\Elaina\AppData\Local\Android\Sdk\platform-tools\adb.exe`
   无线调试 IP 一般是 192.168.137.93，**端口经常变**，连不上先 `adb mdns services`，不行就让用户重开"无线调试"给新端口

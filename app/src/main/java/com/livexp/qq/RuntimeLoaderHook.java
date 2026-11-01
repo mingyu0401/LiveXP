@@ -50,7 +50,7 @@ public final class RuntimeLoaderHook {
                         try {
                             ClassLoader loader = (ClassLoader) param.thisObject;
                             String s = String.valueOf(loader);
-                            if (s.contains("com.livexp.qq")) return;
+                            if (s.contains(BuildConfig.APPLICATION_ID)) return;
                             if (!captured.compareAndSet(false, true)) return;
                             if (s.contains("TinkerClassLoader")
                                     || s.contains("DelegateLastClassLoader")

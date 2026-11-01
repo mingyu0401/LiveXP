@@ -14,7 +14,7 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId 'com.livexp.qq'
+        applicationId 'io.github.mingyu0401.livexp'
         minSdk 27
         targetSdk 36
         versionCode 86

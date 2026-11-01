@@ -16,14 +16,14 @@ import de.robv.android.xposed.XposedHelpers;
  */
 final class StatusBridge {
 
-    static final String ACTION_STATUS = "com.livexp.qq.STATUS";
-    static final String ACTION_PING = "com.livexp.qq.PING";
+    static final String ACTION_STATUS = BuildConfig.APPLICATION_ID + ".STATUS";
+    static final String ACTION_PING = BuildConfig.APPLICATION_ID + ".PING";
     /** 独立 App 写不了 QQ 的 Android/data 目录时,托 QQ 进程里的模块代写阈值。 */
-    static final String ACTION_SET_THRESHOLD = "com.livexp.qq.SET_THRESHOLD";
-    private static final String APP_PKG = "com.livexp.qq";
-    private static final String APP_RECEIVER = APP_PKG + ".StatusReceiver";
+    static final String ACTION_SET_THRESHOLD = BuildConfig.APPLICATION_ID + ".SET_THRESHOLD";
+    private static final String APP_PKG = BuildConfig.APPLICATION_ID;
+    private static final String APP_RECEIVER = StatusReceiver.class.getName();
     /** 独立 App 的 StatusProvider(写心跳主通道)。 */
-    private static final String STATUS_URI = "content://com.livexp.qq.status";
+    private static final String STATUS_URI = "content://" + StatusProvider.AUTHORITY;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static volatile boolean installed;

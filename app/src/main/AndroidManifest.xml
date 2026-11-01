@@ -29,7 +29,7 @@
         <!-- 状态回传主通道:模块在 QQ 进程里 call() 进来写心跳 -->
         <provider
             android:name=".StatusProvider"
-            android:authorities="com.livexp.qq.status"
+            android:authorities="${applicationId}.status"
             android:exported="true" />
 
         <!-- 广播兜底(部分 ROM 会 defer 跨进程广播) -->
@@ -37,7 +37,7 @@
             android:name=".StatusReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.livexp.qq.STATUS" />
+                <action android:name="${applicationId}.STATUS" />
             </intent-filter>
         </receiver>
 
