@@ -1570,9 +1570,9 @@ public final class LiveVideoPlayer {
         final Activity owner = activity;
         EXEC.execute(() -> {
             try {
-                final File raw = extract(src);
-                // 合成「3s 静态图 + 实况视频」的规范 MP4 再播;失败回退原始切片
-                final File vf = composedOrRaw(src, raw);
+                // 直接播提取出的原始切片(纯字节拷贝,不重编码);
+                // 「实况转MP4」合成管线仍封存着,需要时把这里换成 LiveComposer.composeTo 即可
+                final File vf = extract(src);
                 Log.i("video ready: " + vf.getPath() + " " + (vf.length() / 1024) + "KB");
                 MAIN.post(() -> {
                     // 提取期间可能已经退出查看器/翻到别的页:旧视频不能叠到新页面上
@@ -1591,31 +1591,6 @@ public final class LiveVideoPlayer {
                 });
             }
         });
-    }
-
-    /**
-     * 播放用合成产物:与「实况转MP4」同一条 LiveComposer 管线(动态段先播 + 收尾 3 秒定格,
-     * 音频按原生时间轴 remux,不平移到定格段)。直接播原始切片在部分机型上卡顿/音画不同步,
-     * 合成产物是规范 CFR MP4。失败回退原始切片;按源文件 mtime 缓存复用。
-     */
-    private static File composedOrRaw(String src, File raw) {
-        File in = new File(src);
-        File out = new File(CACHE_DIR,
-                Integer.toHexString(src.hashCode()) + "_" + in.lastModified() + ".cmp.mp4");
-        if (out.isFile() && out.length() > 4096) return out;
-        try {
-            LiveComposer.Out o = new LiveComposer.Out();
-            LiveComposer.composeTo(src, o, out);
-            if (out.isFile() && out.length() > 4096) {
-                Log.i("playback composed: " + out.getName() + " " + (out.length() / 1024)
-                        + "KB dur=" + (o.durationUs / 1000) + "ms audio=" + o.hasAudio);
-                return out;
-            }
-        } catch (Throwable t) {
-            Log.i("playback compose failed, fallback raw: " + t);
-            out.delete();
-        }
-        return raw;
     }
 
     private static void startOverlay(Activity activity, File vf) {
