@@ -20,6 +20,8 @@ final class StatusBridge {
     static final String ACTION_PING = BuildConfig.APPLICATION_ID + ".PING";
     /** 独立 App 写不了 QQ 的 Android/data 目录时,托 QQ 进程里的模块代写阈值。 */
     static final String ACTION_SET_THRESHOLD = BuildConfig.APPLICATION_ID + ".SET_THRESHOLD";
+    /** 独立 App 写不了 QQ 的 Android/data 目录时,托 QQ 进程里的模块代写转发外显。 */
+    static final String ACTION_SET_FORWARD_SUMMARY = BuildConfig.APPLICATION_ID + ".SET_FORWARD_SUMMARY";
     private static final String APP_PKG = BuildConfig.APPLICATION_ID;
     private static final String APP_RECEIVER = StatusReceiver.class.getName();
     /** 独立 App 的 StatusProvider(写心跳主通道)。 */
@@ -69,6 +71,7 @@ final class StatusBridge {
         try {
             IntentFilter filter = new IntentFilter(ACTION_PING);
             filter.addAction(ACTION_SET_THRESHOLD);
+            filter.addAction(ACTION_SET_FORWARD_SUMMARY);
             BroadcastReceiver ping = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
@@ -80,6 +83,15 @@ final class StatusBridge {
                             boolean ok = ThresholdConfig.set(bytes);
                             Log.i("threshold set via app bridge: bytes=" + bytes + " ok=" + ok);
                             report(c, "threshold");
+                        }, "LiveXP-status").start();
+                        return;
+                    }
+                    if (intent != null && ACTION_SET_FORWARD_SUMMARY.equals(intent.getAction())) {
+                        final String summary = intent.getStringExtra("summary");
+                        new Thread(() -> {
+                            boolean ok = ForwardSummaryConfig.set(summary);
+                            Log.i("forward summary set via app bridge: " + summary + " ok=" + ok);
+                            report(c, "forwardSummary");
                         }, "LiveXP-status").start();
                         return;
                     }
@@ -111,6 +123,7 @@ final class StatusBridge {
             b.putInt("api", LspInfo.apiVersion);
             b.putString("qq", LspInfo.qqVersion);
             b.putLong("threshold", ThresholdConfig.get());
+            b.putString("forwardSummary", ForwardSummaryConfig.get());
             try {
                 ctx.getPackageManager().getPackageInfo(APP_PKG, 0);
                 Log.i("status bridge: target app visible");

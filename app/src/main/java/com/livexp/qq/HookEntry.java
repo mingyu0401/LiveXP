@@ -59,6 +59,11 @@ public class HookEntry implements IXposedHookLoadPackage {
             Log.i("send hook failed: " + t);
         }
         try {
+            ForwardSummaryHook.install(realCl);
+        } catch (Throwable t) {
+            Log.i("forward summary hook failed: " + t);
+        }
+        try {
             SettingsEntryHook.install(realCl);
         } catch (Throwable t) {
             Log.i("settings entry failed: " + t);

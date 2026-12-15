@@ -76,6 +76,41 @@ public final class ModuleAboutPage {
         }
     }
 
+    /** 转发图片外显保存桥:QQ 进程内直接落盘,独立 App 写不了 QQ 目录时广播托 QQ 进程代写。 */
+    public static final class ForwardSummaryBridge {
+        private static final String QQ_PKG = "com.tencent.mobileqq";
+        private final Context ctx;
+
+        ForwardSummaryBridge(Context ctx) {
+            this.ctx = ctx;
+        }
+
+        @android.webkit.JavascriptInterface
+        public String get() {
+            return ForwardSummaryConfig.get();
+        }
+
+        /** @return ok=已落盘 / sent=已转发 QQ 进程 / fail=保存失败 */
+        @android.webkit.JavascriptInterface
+        public String set(String value) {
+            final String v = ForwardSummaryConfig.sanitize(value);
+            if (ForwardSummaryConfig.set(v)) return "ok";
+            if (ctx != null && !QQ_PKG.equals(ctx.getPackageName())) {
+                try {
+                    Intent i = new Intent(StatusBridge.ACTION_SET_FORWARD_SUMMARY);
+                    i.setPackage(QQ_PKG);
+                    i.putExtra("summary", v);
+                    ctx.sendBroadcast(i);
+                    Log.i("forward summary set forwarded to qq process: " + v);
+                    return "sent";
+                } catch (Throwable t) {
+                    Log.i("forward summary set forward failed: " + t);
+                }
+            }
+            return "fail";
+        }
+    }
+
     /**
      * 滑块保存桥:QQ 进程内(页面宿主是 QQ 的 Context)直接落盘;
      * 独立 App 直写失败时(Android 11+ 常规限制 Android/data 他包目录)广播托
@@ -142,6 +177,7 @@ public final class ModuleAboutPage {
         web.addJavascriptInterface(new HapticBridge(ctx), "LiveXPHaptic");
         web.addJavascriptInterface(new SettingsBridge(ctx), "LiveXPSettings");
         web.addJavascriptInterface(new ThresholdBridge(ctx), "LiveXPThreshold");
+        web.addJavascriptInterface(new ForwardSummaryBridge(ctx), "LiveXPForwardSummary");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -393,6 +429,13 @@ public final class ModuleAboutPage {
                 .append(".thState.ok{color:#34d399}")
                 .append(".thState.sent{color:#fbbf24}")
                 .append(".thState.err{color:#f85149}")
+                .append(".fmRow{display:flex;align-items:center;gap:8px;margin-top:12px}")
+                .append(".fmInput{flex:1;min-width:0;background:").append(cardBg)
+                .append(";border:1px solid ").append(cardBorder).append(";border-radius:10px;")
+                .append("padding:10px 12px;color:").append(main).append(";font-size:14px;outline:none}")
+                .append(".fmBtn{flex:none;text-decoration:none;color:#fff;font-size:13px;font-weight:bold;")
+                .append("padding:10px 14px;border-radius:10px;background:linear-gradient(135deg,#a78bfa,#38bdf8)}")
+                .append(".fmBtn:active{opacity:.85}")
                 .append(".thReset{font-size:11.5px;color:#58a6ff;text-decoration:none;margin-left:8px}")
                 .append("a.cl,div.cl{display:flex;align-items:flex-start;gap:8px;text-decoration:none;color:")
                 .append(main).append(";padding:11px 4px;border-bottom:1px solid ").append(cardBorder).append("}")
@@ -426,6 +469,7 @@ public final class ModuleAboutPage {
                 .append(appMode ? "" : settingsCard(parseOn, sendOn))
                 .append("<div class='cards'>").append(cards(appMode)).append("</div>")
                 .append(thresholdSection())
+                .append(forwardSummarySection())
                 .append(credits(sub, cardBorder, appMode))
                 .append("<div class='foot'><a class='log' href='livexp://logs'>查看运行日志</a></div>")
                 .append(script())
@@ -491,6 +535,27 @@ public final class ModuleAboutPage {
                 + "</div>";
     }
 
+    /** 「转发图片外显」自定义文本框:转发图片时强制替换图片外显。 */
+    private static String forwardSummarySection() {
+        String val = htmlEscape(ForwardSummaryConfig.get());
+        return "<div class='sec'>"
+                + "<div class='secH'>转发图片外显<span class='tag'>自定义</span></div>"
+                + "<div class='secTip'>转发图片时把图片外显强制改成下面的文字（显示在 QQ 主页会话预览中），"
+                + "默认 " + htmlEscape(ForwardSummaryConfig.DEFAULT) + "。</div>"
+                + "<div class='fmRow'>"
+                + "<input type='text' class='fmInput' id='fmInput' maxlength='100' value='" + val + "'>"
+                + "<a class='fmBtn' href='#' id='fmSave'>保存</a>"
+                + "</div>"
+                + "<div class='thState' id='fmState'></div>"
+                + "</div>";
+    }
+
+    private static String htmlEscape(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
     /** 100KB~10MB 的人类可读值;KB 整数显示,MB 保留一位小数(如 1.0MB / 2.5MB)。 */
     static String fmtKb(long kb) {
         if (kb < 1024) return kb + "KB";
@@ -537,6 +602,17 @@ public final class ModuleAboutPage {
                 + "if(thPending>=0&&kb===thPending){thPending=-1;"
                 + "thT.textContent='已保存 '+fmtKb(kb)+' ✓';thT.className='thState ok';return;}"
                 + "if(thPending<0){thS.value=kb;thV.textContent=fmtKb(kb);}}"
+                + "var fmI=document.getElementById('fmInput'),"
+                + "fmS=document.getElementById('fmState'),fmB=document.getElementById('fmSave');"
+                + "function fmSave(){if(!fmI)return;fmS.textContent='保存中…';fmS.className='thState';"
+                + "try{var r=window.LiveXPForwardSummary?String(LiveXPForwardSummary.set(fmI.value)):'fail';"
+                + "if(r==='ok'){fmS.textContent='已保存 ✓';fmS.className='thState ok';}"
+                + "else if(r==='sent'){fmS.textContent='已转发 QQ 进程保存,QQ 在线时生效';fmS.className='thState sent';}"
+                + "else{fmS.textContent='保存失败,值未写入';fmS.className='thState err';}"
+                + "}catch(e){fmS.textContent='保存失败:'+e;fmS.className='thState err';}}"
+                + "if(fmB)fmB.addEventListener('click',function(e){e.preventDefault();fmSave();});"
+                + "if(fmI)fmI.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();fmSave();}});"
+                + "function livexpForwardSummary(v){if(fmI&&document.activeElement!==fmI)fmI.value=v;}"
                 + "(function(){"
                 + "var hero=document.getElementById('hero');if(!hero)return;"
                 + "var timer=null,fired=false,sx=0,sy=0,lastBuzz=0;"

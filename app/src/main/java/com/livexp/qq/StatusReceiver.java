@@ -20,6 +20,7 @@ public class StatusReceiver extends BroadcastReceiver {
                 .putInt("api", intent.getIntExtra("api", -1))
                 .putString("qq", intent.getStringExtra("qq"))
                 .putLong("threshold", intent.getLongExtra("threshold", -1))
+                .putString("forwardSummary", intent.getStringExtra("forwardSummary"))
                 .apply();
     }
 }

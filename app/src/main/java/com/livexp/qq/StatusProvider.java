@@ -35,6 +35,7 @@ public class StatusProvider extends ContentProvider {
                 .putInt("api", extras.getInt("api", -1))
                 .putString("qq", extras.getString("qq"))
                 .putLong("threshold", extras.getLong("threshold", -1))
+                .putString("forwardSummary", extras.getString("forwardSummary"))
                 .apply();
         out.putBoolean("ok", true);
         return out;

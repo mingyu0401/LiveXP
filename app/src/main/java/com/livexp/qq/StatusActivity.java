@@ -147,6 +147,7 @@ public class StatusActivity extends Activity {
             stateVer = ver;
             applyState(active, ver);
             if (active) applyThreshold(sp.getLong("threshold", -1));
+            if (active) applyForwardSummary(sp.getString("forwardSummary", null));
             handler.postDelayed(this::checkActive, REFRESH_MS);
         }, PING_WAIT_MS);
     }
@@ -165,6 +166,15 @@ public class StatusActivity extends Activity {
         if (web == null || !pageLoaded || bytes <= 0) return;
         try {
             web.evaluateJavascript("livexpThreshold(" + bytes + ")", null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 同步 QQ 进程里的当前转发外显值,避免独立 App 页面显示旧值。 */
+    private void applyForwardSummary(String summary) {
+        if (web == null || !pageLoaded || summary == null) return;
+        try {
+            web.evaluateJavascript("livexpForwardSummary(" + JSONObject.quote(summary) + ")", null);
         } catch (Throwable ignored) {
         }
     }
