@@ -25,6 +25,8 @@ import java.util.ArrayDeque;
  * LiveXP 独立 App:与 QQ 设置页同款关于界面;「查看运行日志」切入日志视图。
  * 关键差异:这里要判断模块是否真的被 LSPosed 启用 —— 向 QQ 进程探活,
  * 模块收到后经 StatusProvider(失败退回广播)回报状态与实测 QQ 版本,超时没回就算未激活。
+ * 荣耀等 ROM 会冻结跨进程广播、QQ 又因包可见性拿不到本 App 的 provider,
+ * 所以额外读 QQ 目录下的 status.txt(模块每次心跳覆盖写),这条文件通道最可靠。
  */
 public class StatusActivity extends Activity {
 
@@ -35,6 +37,8 @@ public class StatusActivity extends Activity {
     private static final long PING_WAIT_MS = 1200;
     /** 页面停留期间的复查间隔:刷新实测版本/阈值,QQ 后启动也能自己补上。 */
     private static final long REFRESH_MS = 5000;
+    /** 读 status.txt 需要「所有文件访问权限」;没给时提示一次,避免用户以为模块没生效。 */
+    private static final String KEY_ASKED_ALL_FILES = "asked_all_files";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private LinearLayout root;
@@ -62,6 +66,40 @@ public class StatusActivity extends Activity {
         super.onResume();
         resumed = true;
         handler.postDelayed(this::checkActive, 200);
+        askAllFilesOnce();
+    }
+
+    /**
+     * 首次进入时引导授予「所有文件访问权限」:读不到 QQ 目录下的 status.txt 时,
+     * 只要跨进程广播被 ROM 拦掉,激活状态就会永远显示未激活。
+     * 已授权或用户拒绝过一次就不再打扰。
+     */
+    private void askAllFilesOnce() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 30) return;
+            if (android.os.Environment.isExternalStorageManager()) return;
+            SharedPreferences sp = getSharedPreferences(StatusReceiver.PREFS, MODE_PRIVATE);
+            if (sp.getBoolean(KEY_ASKED_ALL_FILES, false)) return;
+            sp.edit().putBoolean(KEY_ASKED_ALL_FILES, true).commit();
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("需要「所有文件访问权限」")
+                    .setMessage("LiveXP 要读取 QQ 目录下的模块心跳文件来判断激活状态。"
+                            + "没有这个权限时,部分系统(如荣耀)会一直显示未激活。\n\n"
+                            + "请在下个页面找到 LiveXP 并打开「允许管理所有文件」。")
+                    .setPositiveButton("去授权", (d, w) -> {
+                        try {
+                            Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                            i.setData(android.net.Uri.parse("package:" + getPackageName()));
+                            startActivity(i);
+                        } catch (Throwable t) {
+                            Log.i("open all-files settings failed: " + t);
+                        }
+                    })
+                    .setNegativeButton("以后再说", null)
+                    .show();
+        } catch (Throwable t) {
+            Log.i("ask all files failed: " + t);
+        }
     }
 
     @Override
@@ -98,8 +136,9 @@ public class StatusActivity extends Activity {
         pageLoaded = false;
 
         SharedPreferences sp = getSharedPreferences(StatusReceiver.PREFS, MODE_PRIVATE);
-        boolean cached = sp.getLong("ts", 0) > 0;
-        String ver = cached ? activeVer(sp) : idleVer(sp);
+        StatusFile.Snapshot snap = StatusFile.read();
+        boolean cached = (snap != null && snap.ts > 0) || sp.getLong("ts", 0) > 0;
+        String ver = cached ? activeVer(snap, sp) : idleVer(sp);
         stateActive = cached;
         stateVer = ver;
 
@@ -136,18 +175,22 @@ public class StatusActivity extends Activity {
         }
         handler.postDelayed(() -> {
             if (!resumed || seq != checkSeq) return;
+            // 心跳来源有三个:SharedPreferences(provider/广播写入)、状态文件(模块覆盖写)、
+            // 以及本机实测。文件通道在荣耀等 ROM 上最可靠,优先级最高。
             SharedPreferences sp = getSharedPreferences(StatusReceiver.PREFS, MODE_PRIVATE);
+            StatusFile.Snapshot snap = StatusFile.read();
             long last = sp.getLong("ts", 0);
-            // 激活态粘性常亮:只要历史上收到过一次心跳就算已激活,不再因探活超时翻灰。
-            // QQ 进程被杀/心跳暂断只说明宿主没在跑,不代表模块被停用;
-            // 探活继续发,但结果只用来刷新实测版本与阈值。
-            boolean active = last > 0;
-            String ver = active ? activeVer(sp) : idleVer(sp);
+            boolean active = (snap != null && snap.ts > 0) || last > 0;
+            String ver = active ? activeVer(snap, sp) : idleVer(sp);
             stateActive = active;
             stateVer = ver;
             applyState(active, ver);
-            if (active) applyThreshold(sp.getLong("threshold", -1));
-            if (active) applyForwardSummary(sp.getString("forwardSummary", null));
+            if (active) {
+                applyThreshold(snap != null && snap.threshold > 0
+                        ? snap.threshold : sp.getLong("threshold", -1));
+                applyForwardSummary(snap != null && snap.forwardSummary != null
+                        ? snap.forwardSummary : sp.getString("forwardSummary", null));
+            }
             handler.postDelayed(this::checkActive, REFRESH_MS);
         }, PING_WAIT_MS);
     }
@@ -180,8 +223,8 @@ public class StatusActivity extends Activity {
     }
 
     /** 激活时的副标题:框架名 + API 级别(LSPosed 版本号暂不探测,管理器 versionName 并不可靠)。 */
-    private static String activeVer(SharedPreferences sp) {
-        int api = sp.getInt("api", -1);
+    private static String activeVer(StatusFile.Snapshot snap, SharedPreferences sp) {
+        int api = snap != null && snap.api > 0 ? snap.api : sp.getInt("api", -1);
         return api > 0 ? "LSPosed API " + api : "LSPosed";
     }
 

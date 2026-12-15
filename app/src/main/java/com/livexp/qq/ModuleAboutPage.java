@@ -566,12 +566,21 @@ public final class ModuleAboutPage {
     private static String script() {
         long defKb = ThresholdConfig.DEFAULT_BYTES / 1024;
         return "<script>"
-                + "function livexpState(active,ver){"
-                + "document.body.classList.toggle('off',!active);"
+                + "var livexpReal=false,livexpShown=false,livexpForced=false;"
+                + "function livexpPaint(on){"
+                + "document.body.classList.toggle('off',!on);"
                 + "var t=document.getElementById('stateTitle');"
-                + "if(t)t.textContent=active?'LiveXP 已激活':'LiveXP 未激活';"
+                + "if(t)t.textContent=on?'LiveXP 已激活':'LiveXP 未激活';}"
+                + "function livexpState(active,ver){"
+                + "if(active!==livexpReal)livexpForced=false;" // 真实状态变了就恢复跟随,别让彩蛋把状态钉死
+                + "livexpReal=active;"
+                + "if(!livexpForced){livexpShown=active;livexpPaint(active);}"
                 + "var v=document.getElementById('verLine');"
                 + "if(v&&ver)v.textContent=ver;}"
+                // 长按彩蛋:只在独立 App 页生效,纯粹翻转画面上的激活外观,不写设置、不影响模块真实状态
+                + "function livexpToggle(){"
+                + "if(!document.body.classList.contains('app'))return;"
+                + "livexpForced=true;livexpShown=!livexpShown;livexpPaint(livexpShown);}"
                 + "var thS=document.getElementById('thSlider'),"
                 + "thV=document.getElementById('thVal'),"
                 + "thT=document.getElementById('thState'),"
@@ -617,6 +626,7 @@ public final class ModuleAboutPage {
                 + "var hero=document.getElementById('hero');if(!hero)return;"
                 + "var timer=null,fired=false,sx=0,sy=0,lastBuzz=0;"
                 + "function buzz(){var n=Date.now();if(n-lastBuzz<1500)return;lastBuzz=n;fired=true;"
+                + "try{livexpToggle();}catch(e){}"
                 + "try{if(window.LiveXPHaptic){LiveXPHaptic.buzz();}else{location.href='livexp://haptic';}}catch(e){}}"
                 + "function stopBuzz(){if(fired){fired=false;try{if(window.LiveXPHaptic){LiveXPHaptic.stop();}else{location.href='livexp://hapticstop';}}catch(e){}}}"
                 + "hero.addEventListener('touchstart',function(e){if(timer||fired)return;"

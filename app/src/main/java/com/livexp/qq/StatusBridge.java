@@ -124,6 +124,9 @@ final class StatusBridge {
             b.putString("qq", LspInfo.qqVersion);
             b.putLong("threshold", ThresholdConfig.get());
             b.putString("forwardSummary", ForwardSummaryConfig.get());
+            // 文件通道:provider/广播都可能被 ROM 拦掉,文件是独立 App 唯一稳定能读到的
+            StatusFile.write(b.getLong("ts"), LspInfo.lsposedVersion, LspInfo.apiVersion,
+                    LspInfo.qqVersion, ThresholdConfig.get(), ForwardSummaryConfig.get());
             try {
                 ctx.getPackageManager().getPackageInfo(APP_PKG, 0);
                 Log.i("status bridge: target app visible");
