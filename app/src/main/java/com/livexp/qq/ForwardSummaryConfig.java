@@ -11,7 +11,7 @@ import java.io.FileWriter;
  */
 public final class ForwardSummaryConfig {
 
-    public static final String DEFAULT = "[图test]";
+    public static final String DEFAULT = "[图片]";
     private static final int MAX_LEN = 100;
 
     static final File FILE = new File(
