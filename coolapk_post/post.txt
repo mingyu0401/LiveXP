@@ -1,0 +1,21 @@
+LiveXP v1.73(90) 更新：转发图片可以自定义外显了
+
+在 QQ 里长按图片消息 → 转发 → 选择会话 → 发送，消息的图片外显会被强制改成你设置的内容。默认值是 [图片]，功能默认开启，装上就能用；也可以在 QQ 设置 → LiveXP 模块 →「转发图片外显」里改成任意文字，改完立即生效，无需重启 QQ。
+
+比如设成 [图test] 后转发一张图到群里，回到 QQ 主页就能看到这个群的会话预览变成 [图test]。
+
+LiveXP 是一个给 QQ 补上实况照片体验的 LSPosed 模块，目前支持：
+· 聊天气泡实况角标
+· 点开大图自动播放实况内嵌视频
+· 相册里把实况图转成原始 MP4 发送
+· 可调实况检测大小阈值
+
+需要 LSPosed 环境，作用域勾选 QQ。
+
+项目开源（AGPL-3.0）：
+GitHub：github.com/mingyu0401/LiveXP
+LSPosed 模块页：modules.lsposed.org/module/io.github.mingyu0401.livexp
+
+#LSP模块 #实况照片 #QQ
+
+备注：此项目由 Claude desktop 操作代发（划掉 啥子cc一小时没发好交给Workbuddy了）
