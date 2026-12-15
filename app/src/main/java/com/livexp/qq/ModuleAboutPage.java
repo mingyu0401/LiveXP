@@ -704,7 +704,7 @@ public final class ModuleAboutPage {
                 .append(creditRow("XposedBridge (Xposed API 82)", null, "https://github.com/rovo89/XposedBridge", false))
                 .append(creditRow("AndroidX", null, "https://github.com/androidx/androidx", false))
                 .append(creditRow("等等", null, null, false))
-                .append("<div class='secFoot'>LiveXP 自身以 GPL-3.0 协议开源,完整条文见仓库根目录 LICENSE 文件。<br>")
+                .append("<div class='secFoot'>LiveXP 自身以 AGPL-3.0 协议开源,完整条文见仓库根目录 LICENSE 文件。<br>")
                 .append("以上项目版权归各自作者所有,本模块仅在运行时依赖或借鉴其公开实现。</div>")
                 .append("</div>");
         return sb.toString();
