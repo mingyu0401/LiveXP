@@ -17,8 +17,8 @@ android {
         applicationId 'io.github.mingyu0401.livexp'
         minSdk 27
         targetSdk 36
-        versionCode 93
-        versionName '1.76'
+        versionCode 94
+        versionName '1.77'
     }
 
     signingConfigs {

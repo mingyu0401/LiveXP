@@ -65,6 +65,10 @@ public final class ForwardSummaryHook {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
                         if (Boolean.TRUE.equals(BYPASS.get())) return;
+                        if (!LiveSettings.forwardSummaryEnabled(HookEntry.appCtx)) {
+                            Log.i("forward summary: 开关关闭,放行 QQ 原生转发");
+                            return;
+                        }
                         try {
                             Object[] args = param.args == null ? new Object[0] : param.args.clone();
                             Method orig = param.method instanceof Method ? (Method) param.method : null;

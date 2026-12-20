@@ -74,6 +74,17 @@ public final class ModuleAboutPage {
             LiveSettings.setSendParseEnabled(ctx, on);
             Haptics.tick(ctx);
         }
+
+        @android.webkit.JavascriptInterface
+        public boolean getForwardSummary() {
+            return LiveSettings.forwardSummaryEnabled(ctx);
+        }
+
+        @android.webkit.JavascriptInterface
+        public void setForwardSummary(boolean on) {
+            LiveSettings.setForwardSummaryEnabled(ctx, on);
+            Haptics.tick(ctx);
+        }
     }
 
     /** 转发图片外显保存桥:QQ 进程内直接落盘,独立 App 写不了 QQ 目录时广播托 QQ 进程代写。 */
@@ -283,13 +294,15 @@ public final class ModuleAboutPage {
         ver.append(" · for QQ").append(qq == null ? "" : " " + qq).append(" (NT)");
         ver.append(" · ").append(lsp);
         return buildHtml(dark, false, true, LiveSettings.parsingEnabled(ctx),
-                LiveSettings.sendParseEnabled(ctx), ver.toString());
+                LiveSettings.sendParseEnabled(ctx),
+                LiveSettings.forwardSummaryEnabled(ctx), ver.toString());
     }
 
     /** 独立 App:显示激活状态与 LSPosed 版本;未激活时停掉全部炫彩。 */
     public static String appHtml(Context ctx, boolean dark, boolean active, String verText) {
         return buildHtml(dark, true, active, LiveSettings.parsingEnabled(ctx),
-                LiveSettings.sendParseEnabled(ctx), verText);
+                LiveSettings.sendParseEnabled(ctx),
+                LiveSettings.forwardSummaryEnabled(ctx), verText);
     }
 
     public static Dialog showDialog(Context ctx, Actions actions) {
@@ -326,7 +339,8 @@ public final class ModuleAboutPage {
     }
 
     private static String buildHtml(boolean dark, boolean appMode, boolean active,
-                                    boolean parseOn, boolean sendOn, String verText) {
+                                    boolean parseOn, boolean sendOn,
+                                    boolean forwardSummaryOn, String verText) {
         String bg = dark
                 ? "radial-gradient(1200px 600px at 50% -10%,#16202e 0%,#0d1117 60%),#0d1117"
                 : "radial-gradient(1200px 600px at 50% -10%,#eaeef2 0%,#f6f8fa 60%),#f6f8fa";
@@ -466,7 +480,7 @@ public final class ModuleAboutPage {
                 .append("<h1 class='rainbow' id='stateTitle'>").append(title).append("</h1>")
                 .append("<div class='ver' id='verLine'>").append(verText).append("</div>")
                 .append("<div class='desc'>").append(descHtml).append("</div>")
-                .append(appMode ? "" : settingsCard(parseOn, sendOn))
+                .append(appMode ? "" : settingsCard(parseOn, sendOn, forwardSummaryOn))
                 .append("<div class='cards'>").append(cards(appMode)).append("</div>")
                 .append(thresholdSection())
                 .append(forwardSummarySection())
@@ -477,8 +491,8 @@ public final class ModuleAboutPage {
         return sb.toString();
     }
 
-    /** 设置卡片:先控制实况识别,再控制用户主动的视频发送替换。 */
-    private static String settingsCard(boolean parseOn, boolean sendOn) {
+    /** 设置卡片:先控制实况识别,再控制用户主动的视频发送替换,最后控制转发图片外显。 */
+    private static String settingsCard(boolean parseOn, boolean sendOn, boolean forwardSummaryOn) {
         return "<div class='set' id='setParseRow'>"
                 + "<div class='setIco'><svg width='20' height='20' viewBox='0 0 24 24'>"
                 + "<circle cx='12' cy='12' r='8.4' fill='none' stroke='#fff' stroke-width='2.4'/>"
@@ -495,6 +509,14 @@ public final class ModuleAboutPage {
                 + "<div class='setD'>开启后仅在你主动点击“实况转MP4”时，用对应 MP4 替换发送；关闭后始终按原图发送</div></div>"
                 + "<div class='sw" + (sendOn ? " on" : "") + "' id='swSend' role='switch' tabindex='0'"
                 + " aria-checked='" + (sendOn ? "true" : "false") + "'>"
+                + "<div class='fill'></div><div class='knob'></div></div></div>"
+                + "<div class='set' id='setForwardRow'>"
+                + "<div class='setIco'><svg width='20' height='20' viewBox='0 0 24 24'>"
+                + "<path d='M4 12h13M13 7l5 5-5 5' fill='none' stroke='#fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg></div>"
+                + "<div class='setMain'><div class='setT'>转发图片外显</div>"
+                + "<div class='setD'>开启后转发图片时强制使用自定义外显；关闭后恢复 QQ 原生转发逻辑</div></div>"
+                + "<div class='sw" + (forwardSummaryOn ? " on" : "") + "' id='swForward' role='switch' tabindex='0'"
+                + " aria-checked='" + (forwardSummaryOn ? "true" : "false") + "'>"
                 + "<div class='fill'></div><div class='knob'></div></div></div>";
     }
 
@@ -643,6 +665,7 @@ public final class ModuleAboutPage {
                 + "(function(){"
                  + "var parseRow=document.getElementById('setParseRow'),parseSw=document.getElementById('swParse');"
                  + "var sendRow=document.getElementById('setSendRow'),sendSw=document.getElementById('swSend');"
+                 + "var fwdRow=document.getElementById('setForwardRow'),fwdSw=document.getElementById('swForward');"
                  + "function paint(sw,on){if(!sw)return;sw.classList.toggle('on',on);"
                  + "sw.setAttribute('aria-checked',on?'true':'false');}"
                  + "if(parseRow){parseRow.addEventListener('click',function(){"
@@ -652,8 +675,11 @@ public final class ModuleAboutPage {
                  + "if(sendRow){sendRow.addEventListener('click',function(){"
                  + "var on=!(sendSw&&sendSw.classList.contains('on'));paint(sendSw,on);"
                  + "try{if(window.LiveXPSettings)LiveXPSettings.setSendParse(on);}catch(e){}});}"
+                 + "if(fwdRow){fwdRow.addEventListener('click',function(){"
+                 + "var on=!(fwdSw&&fwdSw.classList.contains('on'));paint(fwdSw,on);"
+                 + "try{if(window.LiveXPSettings)LiveXPSettings.setForwardSummary(on);}catch(e){}});}"
                  + "function press(sw){if(sw)sw.classList.add('press');}function unpress(sw){if(sw)sw.classList.remove('press');}"
-                 + "[parseSw,sendSw].forEach(function(sw){if(!sw)return;sw.addEventListener('touchstart',function(){press(sw);},{passive:true});"
+                 + "[parseSw,sendSw,fwdSw].forEach(function(sw){if(!sw)return;sw.addEventListener('touchstart',function(){press(sw);},{passive:true});"
                  + "sw.addEventListener('touchend',function(){unpress(sw);});sw.addEventListener('touchcancel',function(){unpress(sw);});});"
                  + "})();"
                 + "</script>";
