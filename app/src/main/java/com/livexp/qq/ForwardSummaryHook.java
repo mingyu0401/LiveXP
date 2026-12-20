@@ -32,6 +32,8 @@ public final class ForwardSummaryHook {
             "com.tencent.qqnt.kernel.nativeinterface.IMsgOperateCallback";
     private static final String IOP_CB =
             "com.tencent.qqnt.kernel.nativeinterface.IOperateCallback";
+    /** 等上一条 sendMsg 完成回调的时限:图片上传慢时要留够时间。 */
+    private static final long SEND_WAIT_MS = 30_000L;
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "LiveXP-forward");
@@ -138,11 +140,12 @@ public final class ForwardSummaryHook {
                 }
                 for (List<Object> elements : elementLists) {
                     long uniqueId = genUniqueId(service, chatType);
-                    Object opCb = opCallback(orig, args, service, uniqueSend);
-                    Object list = elements instanceof ArrayList ? elements : new ArrayList<>(elements);
+                    CountDownLatch sendDone = new CountDownLatch(1);
+                    Object opCb = opCallback(orig, args, service, uniqueSend, sendDone);
+                    Object list = copyElements(elements);
                     try {
                         XposedHelpers.callMethod(service, "sendMsg", uniqueId, dst,
-                                list, attrMap, opCb);
+                                list, new HashMap<>(attrMap), opCb);
                         anySent = true;
                         Log.i("forward summary: sendMsg called uniqueId=" + uniqueId
                                 + " chatType=" + chatType);
@@ -152,6 +155,16 @@ public final class ForwardSummaryHook {
                             fallback(service, orig, args);
                             return;
                         }
+                    }
+                    // 同一条图片并发发往多个目标时 native 只会完成第一条,其余永远卡在上传;
+                    // 这里等上一条 sendMsg 回调后再发下一条,并给每条独立的元素副本。
+                    try {
+                        boolean done = sendDone.await(SEND_WAIT_MS, TimeUnit.MILLISECONDS);
+                        if (!done) {
+                            Log.i("forward summary: sendMsg 等待回调超时 uniqueId=" + uniqueId);
+                        }
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
                     }
                 }
             }
@@ -240,8 +253,8 @@ public final class ForwardSummaryHook {
         return 0L;
     }
 
-    private static Object opCallback(Method orig, Object[] args, Object service, boolean uniqueSend)
-            throws Exception {
+    private static Object opCallback(Method orig, Object[] args, Object service, boolean uniqueSend,
+                                     CountDownLatch done) throws Exception {
         Class<?> cbIf = loadClass(IOP_CB);
         if (cbIf == null) throw new IllegalStateException("IOperateCallback not found");
         AtomicBoolean failed = new AtomicBoolean(false);
@@ -253,9 +266,44 @@ public final class ForwardSummaryHook {
                         if (code != 0 && uniqueSend && failed.compareAndSet(false, true)) {
                             fallback(service, orig, args);
                         }
+                        if (done != null) done.countDown();
                     }
                     return null;
                 });
+    }
+
+    /**
+     * 给每个目标/每条记录一份独立的 MsgElement 副本:native 发送过程会改写元素上的状态字段,
+     * 共用同一份对象并发发往多个目标时会互相踩踏。
+     */
+    private static List<Object> copyElements(List<Object> src) {
+        try {
+            List<Object> out = new ArrayList<>(src.size());
+            for (Object el : src) out.add(deepCopy(el));
+            return out;
+        } catch (Throwable t) {
+            Log.i("forward summary: copy elements failed, use originals: " + t);
+            return new ArrayList<>(src);
+        }
+    }
+
+    private static Object deepCopy(Object o) throws Exception {
+        Class<?> c = o.getClass();
+        java.lang.reflect.Constructor<?> ctor = c.getDeclaredConstructor();
+        ctor.setAccessible(true);
+        Object copy = ctor.newInstance();
+        for (Class<?> k = c; k != null && k != Object.class; k = k.getSuperclass()) {
+            for (Field f : k.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                f.setAccessible(true);
+                Object v = f.get(o);
+                if (v != null && v.getClass().getName().startsWith("com.tencent.qqnt.kernel")) {
+                    v = deepCopy(v);
+                }
+                f.set(copy, v);
+            }
+        }
+        return copy;
     }
 
     private static Class<?> loadClass(String name) {

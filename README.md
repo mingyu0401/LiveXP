@@ -11,7 +11,7 @@ LiveXP是一个实现 QQ 实况功能的开源 Xposed 模块.
 ![QQ群](https://img.shields.io/badge/QQ%E7%BE%A4-923820659-12b7f5)
 [![LSPosed](https://img.shields.io/badge/LSPosed-模块页-EA80FF)](https://modules.lsposed.org/module/io.github.mingyu0401.livexp)
 
-> **当前版本 v1.75**(versionCode 92)
+> **当前版本 v1.76**(versionCode 93)
 >
 > 本轮 README 与版本号更新,是作者留了一句「我去睡觉了」之后补完的;下面的功能描述以本版代码实际行为为准。
 
