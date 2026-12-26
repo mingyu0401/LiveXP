@@ -1,5 +1,10 @@
 package com.livexp.qq;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -34,6 +39,10 @@ public final class ForwardSummaryHook {
             "com.tencent.qqnt.kernel.nativeinterface.IOperateCallback";
     /** 等上一条 sendMsg 完成回调的时限:图片上传慢时要留够时间。 */
     private static final long SEND_WAIT_MS = 30_000L;
+    private static final String CHATRAW_DIR =
+            "/storage/emulated/0/Android/data/com.tencent.mobileqq/Tencent/MobileQQ/chatpic/chatraw";
+    private static final String RICH_MEDIA_INFO =
+            "com.tencent.qqnt.kernel.nativeinterface.RichMediaFilePathInfo";
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "LiveXP-forward");
@@ -134,8 +143,8 @@ public final class ForwardSummaryHook {
             }
             Log.i("forward summary: resend records=" + records.size()
                     + " elements=" + elementLists.size() + " dst=" + dstContacts.size());
-            boolean uniqueSend = dstContacts.size() == 1 && elementLists.size() == 1;
             boolean anySent = false;
+            boolean allOk = true;
             for (Object dst : dstContacts) {
                 int chatType = 0;
                 try {
@@ -145,8 +154,9 @@ public final class ForwardSummaryHook {
                 for (List<Object> elements : elementLists) {
                     long uniqueId = genUniqueId(service, chatType);
                     CountDownLatch sendDone = new CountDownLatch(1);
-                    Object opCb = opCallback(orig, args, service, uniqueSend, sendDone);
-                    Object list = copyElements(elements);
+                    Object opCb = opCallback(sendDone);
+                    List<Object> list = copyElements(elements);
+                    preparePics(service, list);
                     try {
                         XposedHelpers.callMethod(service, "sendMsg", uniqueId, dst,
                                 list, new HashMap<>(attrMap), opCb);
@@ -155,10 +165,7 @@ public final class ForwardSummaryHook {
                                 + " chatType=" + chatType);
                     } catch (Throwable t) {
                         Log.i("forward summary: sendMsg call failed: " + t);
-                        if (!anySent) {
-                            fallback(service, orig, args);
-                            return;
-                        }
+                        allOk = false;
                     }
                     // 同一条图片并发发往多个目标时 native 只会完成第一条,其余永远卡在上传;
                     // 这里等上一条 sendMsg 回调后再发下一条,并给每条独立的元素副本。
@@ -166,22 +173,166 @@ public final class ForwardSummaryHook {
                         boolean done = sendDone.await(SEND_WAIT_MS, TimeUnit.MILLISECONDS);
                         if (!done) {
                             Log.i("forward summary: sendMsg 等待回调超时 uniqueId=" + uniqueId);
+                            allOk = false;
                         }
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
+                        allOk = false;
                     }
                 }
             }
-            // 通知转发调用方成功，空结果 map 足够让调用方收尾
-            try {
-                XposedHelpers.callMethod(callback, "onResult", 0, "", new HashMap<>());
-            } catch (Throwable t) {
-                Log.i("forward summary: callback onResult failed: " + t);
+            if (!anySent || !allOk) {
+                // 不再回退原生 forwardMsg: sendMsg 已经产生失败占位时再转发一次,
+                // 会在会话里留下一条感叹号消息和一条成功消息。
+                notifyForwardCallback(callback, -1, "forward summary failed");
+                return;
             }
+            // 通知转发调用方成功，空结果 map 足够让调用方收尾
+            notifyForwardCallback(callback, 0, "");
         } catch (Throwable t) {
             Log.i("forward summary: handleForward error: " + t);
-            fallback(service, orig, args);
+            if (args.length >= 5) {
+                notifyForwardCallback(args[4], -1, "forward summary error");
+            } else {
+                fallback(service, orig, args);
+            }
         }
+    }
+
+    private static void notifyForwardCallback(Object callback, int code, String msg) {
+        if (callback == null) return;
+        try {
+            XposedHelpers.callMethod(callback, "onResult", code, msg, new HashMap<>());
+        } catch (Throwable t) {
+            Log.i("forward summary: callback onResult failed: " + t);
+        }
+    }
+
+    private static void preparePics(Object service, List<Object> elements) {
+        for (Object el : elements) {
+            Object pic = fieldOrGetter(el, "picElement");
+            if (pic != null) preparePic(service, pic);
+        }
+    }
+
+    /**
+     * forwardMsg 取回的 PicElement 没有本地原图路径,直接送 sendMsg 会被 native 拒绝
+     * (rich media transfer failed)。先从消息原图缓存/chatraw 按 md5+size 反查,
+     * 再按 QQ 的移动端发送路径契约放置原图;发送过程会写上传状态,所以每个目标使用独立副本。
+     */
+    private static void preparePic(Object service, Object pic) {
+        String md5 = text(safeField(pic, "md5HexStr")).trim().toLowerCase(java.util.Locale.US);
+        long size = longValue(safeField(pic, "fileSize"));
+        String source = text(safeField(pic, "sourcePath"));
+        String fileName = text(safeField(pic, "fileName"));
+        if (source.isEmpty() || !new File(source).isFile()) {
+            String found = null;
+            if (md5.length() == 32) {
+                found = LivePhotoDetector.findOriginalBySizeMd5(size, md5);
+                if (found == null) found = findInChatRaw(size, md5);
+            }
+            if (found != null) {
+                setField(pic, "sourcePath", found);
+                source = found;
+            }
+        }
+        if (md5.length() == 32 && !source.isEmpty() && new File(source).isFile()) {
+            String sendPath = prepareSendPath(service, md5, fileName);
+            if (sendPath != null) {
+                copyFile(source, sendPath);
+                setField(pic, "sourcePath", sendPath);
+                source = sendPath;
+            }
+        }
+        // 某些 QQ 版本的 sendMsg 只认本地路径;即使反查失败也保留原值,让 native 按远端图片处理。
+        Log.i("forward summary: prepared pic source=" + source + " exists="
+                + (!source.isEmpty() && new File(source).isFile()));
+    }
+
+    private static String prepareSendPath(Object service, String md5, String fileName) {
+        try {
+            Class<?> infoCl = loadClass(RICH_MEDIA_INFO);
+            if (infoCl == null) {
+                Log.i("forward summary: " + RICH_MEDIA_INFO + " not found");
+                return null;
+            }
+            Object info = infoCl.getDeclaredConstructor().newInstance();
+            XposedHelpers.setIntField(info, "elementType", 2);
+            XposedHelpers.setIntField(info, "elementSubType", 0);
+            XposedHelpers.setObjectField(info, "md5HexStr", md5);
+            XposedHelpers.setObjectField(info, "fileName", fileName);
+            XposedHelpers.setIntField(info, "downloadType", 1);
+            XposedHelpers.setIntField(info, "thumbSize", 0);
+            XposedHelpers.setObjectField(info, "fileUuid", "");
+            XposedHelpers.setBooleanField(info, "needCreate", true);
+            Object r = XposedHelpers.callMethod(service, "getRichMediaFilePathForMobileQQSend", info);
+            return r instanceof String && !((String) r).isEmpty() ? resolveMediaPath((String) r) : null;
+        } catch (Throwable t) {
+            Log.i("forward summary: prepare send path failed: " + t);
+            return null;
+        }
+    }
+
+    private static String resolveMediaPath(String path) {
+        File f = new File(path);
+        if (f.isAbsolute()) return path;
+        String[] roots = new String[]{
+                "/storage/emulated/0/Android/data/com.tencent.mobileqq",
+                "/sdcard/Android/data/com.tencent.mobileqq",
+                "/data/user/0/com.tencent.mobileqq"
+        };
+        for (String root : roots) {
+            File candidate = new File(root, path);
+            if (candidate.isFile() || candidate.getParentFile().isDirectory()) return candidate.getAbsolutePath();
+        }
+        return path;
+    }
+
+    private static void copyFile(String from, String to) {
+        try {
+            File dst = new File(to);
+            if (dst.getAbsoluteFile().equals(new File(from).getAbsoluteFile())
+                    || (dst.isFile() && dst.length() == new File(from).length())) {
+                return;
+            }
+            File parent = dst.getParentFile();
+            if (parent != null && !parent.isDirectory()) parent.mkdirs();
+            try (InputStream in = new FileInputStream(from);
+                 OutputStream out = new FileOutputStream(dst, false)) {
+                byte[] buf = new byte[128 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+        } catch (Throwable t) {
+            Log.i("forward summary: copy pic failed: " + t);
+        }
+    }
+
+    private static String findInChatRaw(long size, String md5) {
+        if (size <= 0 || md5 == null || md5.length() != 32) return null;
+        File root = new File(CHATRAW_DIR);
+        File[] dirs = root.listFiles();
+        if (dirs == null) return null;
+        for (File dir : dirs) {
+            if (!dir.isDirectory()) continue;
+            File[] files = dir.listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                if (f.isFile() && f.length() == size
+                        && md5.equalsIgnoreCase(LivePhotoDetector.md5OfFile(f.getAbsolutePath()))) {
+                    return f.getAbsolutePath();
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String text(Object v) {
+        return v instanceof String ? (String) v : "";
+    }
+
+    private static long longValue(Object v) {
+        return v instanceof Number ? ((Number) v).longValue() : -1L;
     }
 
     private static void fallback(Object service, Method orig, Object[] args) {
@@ -257,19 +408,14 @@ public final class ForwardSummaryHook {
         return 0L;
     }
 
-    private static Object opCallback(Method orig, Object[] args, Object service, boolean uniqueSend,
-                                     CountDownLatch done) throws Exception {
+    private static Object opCallback(CountDownLatch done) throws Exception {
         Class<?> cbIf = loadClass(IOP_CB);
         if (cbIf == null) throw new IllegalStateException("IOperateCallback not found");
-        AtomicBoolean failed = new AtomicBoolean(false);
         return Proxy.newProxyInstance(cbIf.getClassLoader(), new Class<?>[]{cbIf},
                 (proxy, method, a) -> {
                     if ("onResult".equals(method.getName()) && a != null && a.length >= 2) {
                         int code = a[0] instanceof Number ? ((Number) a[0]).intValue() : -1;
                         Log.i("forward summary: sendMsg result=" + code + " msg=" + a[1]);
-                        if (code != 0 && uniqueSend && failed.compareAndSet(false, true)) {
-                            fallback(service, orig, args);
-                        }
                         if (done != null) done.countDown();
                     }
                     return null;
