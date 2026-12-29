@@ -1,4 +1,4 @@
-﻿# LiveXP
+# LiveXP
 
 <p align="center">
   <img src="assets/readme-cover.png" width="960" alt="LiveXP · 让 QQ 实况照片动起来">
@@ -12,10 +12,22 @@
 <p align="center">
   <a href="https://github.com/mingyu0401/LiveXP/releases/latest"><strong>下载最新版本</strong></a> ·
   <a href="https://modules.lsposed.org/module/io.github.mingyu0401.livexp"><strong>LSPosed 模块页</strong></a> ·
-  <a href="https://github.com/mingyu0401/LiveXP">GitHub Star ⭐</a> · QQ 群 923820659
+  <a href="https://github.com/mingyu0401/LiveXP">GitHub Star ⭐</a>
 </p>
 
 <p align="center">v1.78 (95) · AGPL-3.0 · By 明雨</p>
+
+<details>
+<summary><img src="assets/qq-group.svg" alt="QQ群 · 展开复制群号" height="32"></summary>
+
+点击群号右侧的复制按钮。
+
+```text
+923820659
+```
+
+</details>
+
 
 ## 功能介绍
 
