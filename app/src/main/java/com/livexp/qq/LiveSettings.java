@@ -83,16 +83,16 @@ public final class LiveSettings {
         if (!on) LiveSendHook.onSendDisabled();
     }
 
-    /** “转发图片外显”开关:默认开启;关闭后转发完全走 QQ 原生逻辑,不拦截也不改外显。 */
+    /** “转发图片外显”开关默认关闭，关闭时使用 QQ 原生转发。 */
     public static boolean forwardSummaryEnabled(Context ctx) {
         Boolean cached = forwardSummaryCache;
         if (cached != null) return cached;
-        boolean on = true;
+        boolean on = false;
         try {
             Context app = ctx != null ? ctx : HookEntry.appCtx;
             if (app != null) {
                 on = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                        .getBoolean(KEY_FORWARD_SUMMARY, true);
+                        .getBoolean(KEY_FORWARD_SUMMARY, false);
             }
         } catch (Throwable t) {
             Log.i("read forward summary setting failed: " + t);
