@@ -143,6 +143,19 @@ public final class ForwardSummaryHook {
             }
             Log.i("forward summary: resend records=" + records.size()
                     + " elements=" + elementLists.size() + " dst=" + dstContacts.size());
+            // Native sendMsg rejects fetched PicElements whose sourcePath is absent. Resolve every
+            // image before sending anything; if QQ's local cache cannot provide one, let QQ's
+            // original forwardMsg path handle the remote media instead of creating a failed bubble.
+            List<List<Object>> preparedTemplates = new ArrayList<>();
+            for (List<Object> elements : elementLists) {
+                List<Object> prepared = copyElements(elements);
+                if (!preparePics(service, prepared)) {
+                    Log.i("forward summary: missing local pic source, fallback forwardMsg");
+                    fallback(service, orig, args);
+                    return;
+                }
+                preparedTemplates.add(prepared);
+            }
             boolean anySent = false;
             boolean allOk = true;
             for (Object dst : dstContacts) {
@@ -151,12 +164,11 @@ public final class ForwardSummaryHook {
                     chatType = XposedHelpers.getIntField(dst, "chatType");
                 } catch (Throwable ignored) {
                 }
-                for (List<Object> elements : elementLists) {
+                for (List<Object> elements : preparedTemplates) {
                     long uniqueId = genUniqueId(service, chatType);
                     CountDownLatch sendDone = new CountDownLatch(1);
                     Object opCb = opCallback(sendDone);
                     List<Object> list = copyElements(elements);
-                    preparePics(service, list);
                     try {
                         XposedHelpers.callMethod(service, "sendMsg", uniqueId, dst,
                                 list, new HashMap<>(attrMap), opCb);
@@ -208,11 +220,13 @@ public final class ForwardSummaryHook {
         }
     }
 
-    private static void preparePics(Object service, List<Object> elements) {
+    private static boolean preparePics(Object service, List<Object> elements) {
+        boolean ready = true;
         for (Object el : elements) {
             Object pic = fieldOrGetter(el, "picElement");
-            if (pic != null) preparePic(service, pic);
+            if (pic != null && !preparePic(service, pic)) ready = false;
         }
+        return ready;
     }
 
     /**
@@ -220,7 +234,7 @@ public final class ForwardSummaryHook {
      * (rich media transfer failed)。先从消息原图缓存/chatraw 按 md5+size 反查,
      * 再按 QQ 的移动端发送路径契约放置原图;发送过程会写上传状态,所以每个目标使用独立副本。
      */
-    private static void preparePic(Object service, Object pic) {
+    private static boolean preparePic(Object service, Object pic) {
         String md5 = text(safeField(pic, "md5HexStr")).trim().toLowerCase(java.util.Locale.US);
         long size = longValue(safeField(pic, "fileSize"));
         String source = text(safeField(pic, "sourcePath"));
@@ -244,9 +258,10 @@ public final class ForwardSummaryHook {
                 source = sendPath;
             }
         }
-        // 某些 QQ 版本的 sendMsg 只认本地路径;即使反查失败也保留原值,让 native 按远端图片处理。
+        // QQ 版本间 sendMsg 对远端图片的支持不一致;缺失本地源时 caller 会放行原生转发。
         Log.i("forward summary: prepared pic source=" + source + " exists="
                 + (!source.isEmpty() && new File(source).isFile()));
+        return !source.isEmpty() && new File(source).isFile();
     }
 
     private static String prepareSendPath(Object service, String md5, String fileName) {
@@ -310,17 +325,22 @@ public final class ForwardSummaryHook {
 
     private static String findInChatRaw(long size, String md5) {
         if (size <= 0 || md5 == null || md5.length() != 32) return null;
-        File root = new File(CHATRAW_DIR);
-        File[] dirs = root.listFiles();
-        if (dirs == null) return null;
-        for (File dir : dirs) {
-            if (!dir.isDirectory()) continue;
-            File[] files = dir.listFiles();
-            if (files == null) continue;
-            for (File f : files) {
-                if (f.isFile() && f.length() == size
-                        && md5.equalsIgnoreCase(LivePhotoDetector.md5OfFile(f.getAbsolutePath()))) {
-                    return f.getAbsolutePath();
+        File[] roots = new File[]{
+                new File(CHATRAW_DIR),
+                new File(CHATRAW_DIR.replace("/chatraw", "/chatimg"))
+        };
+        for (File root : roots) {
+            File[] dirs = root.listFiles();
+            if (dirs == null) continue;
+            for (File dir : dirs) {
+                if (!dir.isDirectory()) continue;
+                File[] files = dir.listFiles();
+                if (files == null) continue;
+                for (File f : files) {
+                    if (f.isFile() && f.length() == size
+                            && md5.equalsIgnoreCase(LivePhotoDetector.md5OfFile(f.getAbsolutePath()))) {
+                        return f.getAbsolutePath();
+                    }
                 }
             }
         }
