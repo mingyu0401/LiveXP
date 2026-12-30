@@ -12,16 +12,12 @@ import android.widget.FrameLayout;
 import android.widget.VideoView;
 
 import java.io.File;
-import java.io.RandomAccessFile;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import de.robv.android.xposed.XposedHelpers;
 
@@ -1654,167 +1650,8 @@ public final class LiveVideoPlayer {
         }
     }
 
-    /**
-     * 从动态照片 JPEG 里定位内嵌视频并拷到缓存:
-     * 1) 旧版 XMP MicroVideoOffset(视频在文件尾,起点=文件大小-offset)
-     * 2) 三星尾部 MotionPhoto_Data 标记
-     * 3) 文件内首个 ftyp box(OPPO/Google/苹果内嵌)
-     */
-    static File extract(String src) throws Exception {
-        File in = new File(src);
-        long size = in.length();
-        if (size < 1024) throw new IllegalStateException("source missing");
-        long start = -1;
-        try (RandomAccessFile raf = new RandomAccessFile(in, "r")) {
-            int headLen = (int) Math.min(size, 128 * 1024);
-            byte[] head = new byte[headLen];
-            raf.readFully(head);
-            String headStr = new String(head, StandardCharsets.ISO_8859_1);
-            // 1) 旧版 XMP MicroVideoOffset:视频在文件尾,起点=文件大小-offset
-            Matcher m = Pattern.compile("MicroVideoOffset=\"(\\d+)\"").matcher(headStr);
-            if (m.find()) start = size - Long.parseLong(m.group(1));
-            // 2) 新版 XMP Container:Directory:video/mp4 条目声明视频长度(OPPO/Google 风格),
-            //    起点=文件大小-Length。JPEG 数据里可能恰好出现假 ftyp 字样,优先按声明精确定位
-            if (start <= 0) {
-                Matcher item = Pattern.compile("<Container:Item\\b[^>]*>").matcher(headStr);
-                while (item.find()) {
-                    String tag = item.group();
-                    if (!tag.contains("video/mp4")) continue;
-                    Matcher len = Pattern.compile("Item:Length=\"(\\d+)\"").matcher(tag);
-                    if (!len.find()) continue;
-                    long vlen = Long.parseLong(len.group(1));
-                    long cand = size - vlen;
-                    if (vlen > 1024 && cand > 0 && isMp4BoxStart(raf, cand)) {
-                        start = cand;
-                        Log.i("video start from XMP container dir: " + start + " len=" + vlen);
-                        break;
-                    }
-                }
-            }
-            // 3) 三星尾部 MotionPhoto_Data 标记
-            if (start <= 0) {
-                long tailLen = Math.min(size, 4096);
-                byte[] tail = new byte[(int) tailLen];
-                raf.seek(size - tailLen);
-                raf.readFully(tail);
-                int idx = indexOf(tail, "MotionPhoto_Data".getBytes(StandardCharsets.ISO_8859_1));
-                if (idx >= 0) start = size - tailLen + idx + "MotionPhoto_Data".length();
-            }
-        }
-        if (start <= 0) start = findFtypStart(in, size);
-        if (start <= 0 || start >= size - 64) throw new IllegalStateException("no embedded video");
-        // 校准:XMP offset 可能指向 box 内容而非 box 头,若 start-8 处是合法 [size][ftyp] 头则前移
-        if (start >= 8) {
-            try (RandomAccessFile raf = new RandomAccessFile(in, "r")) {
-                byte[] probe = new byte[8];
-                raf.seek(start - 8);
-                raf.readFully(probe);
-                if (probe[4] == 'f' && probe[5] == 't' && probe[6] == 'y' && probe[7] == 'p') {
-                    long bs = ((probe[0] & 0xFFL) << 24) | ((probe[1] & 0xFFL) << 16)
-                            | ((probe[2] & 0xFFL) << 8) | (probe[3] & 0xFFL);
-                    if (bs >= 8) {
-                        start -= 8;
-                        Log.i("video start adjusted to box header: " + start);
-                    }
-                }
-            }
-        }
-        if (!CACHE_DIR.isDirectory() && !CACHE_DIR.mkdirs()) throw new IllegalStateException("cache dir failed");
-        File out = new File(CACHE_DIR, Integer.toHexString(src.hashCode()) + ".mp4");
-        if (!(out.isFile() && out.length() == size - start)) {
-            try (RandomAccessFile raf = new RandomAccessFile(in, "r");
-                 java.io.OutputStream os = new java.io.FileOutputStream(out)) {
-                raf.seek(start);
-                byte[] buf = new byte[256 * 1024];
-                long remain = size - start;
-                while (remain > 0) {
-                    int n = raf.read(buf, 0, (int) Math.min(buf.length, remain));
-                    if (n <= 0) break;
-                    os.write(buf, 0, n);
-                    remain -= n;
-                }
-            }
-            Log.i("video extracted offset=" + start + " len=" + (size - start));
-        }
-        return out;
-    }
-
-    /**
-     * 找第一个合法的 ftyp box(前 4 字节是 box size 且不越界),返回 box 起始偏移。
-     * 跨 1MB 块扫描时 buf 前部是上一块尾部,返回偏移必须按 buf[0] 的真实文件位置换算,
-     * 旧实现按本轮 seek 位置算,命中在后续块时会偏大 8 字节(靠 -8 校准兜回,但不可靠)。
-     * JPEG 数据里可能存在假 ftyp 字样,除 box size 校验外还要求下一层 box 头也合法。
-     */
-    private static long findFtypStart(File in, long size) throws Exception {
-        long chunk = 1024 * 1024;
-        byte[] buf = new byte[(int) chunk];
-        // base = buf[0] 对应的文件偏移
-        long base = 0;
-        int filled = 0;
-        try (RandomAccessFile raf = new RandomAccessFile(in, "r")) {
-            while (base + filled < size) {
-                raf.seek(base + filled);
-                int n = raf.read(buf, filled, (int) chunk - filled);
-                if (n <= 0) break;
-                int total = filled + n;
-                for (int i = 4; i + 4 <= total; i++) {
-                    if (buf[i] != 'f' || buf[i + 1] != 't' || buf[i + 2] != 'y' || buf[i + 3] != 'p') continue;
-                    int boxStart = i - 4;
-                    long bs = ((buf[boxStart] & 0xFFL) << 24) | ((buf[boxStart + 1] & 0xFFL) << 16)
-                            | ((buf[boxStart + 2] & 0xFFL) << 8) | (buf[boxStart + 3] & 0xFFL);
-                    long fileBox = base + boxStart;
-                    if (bs < 16 || fileBox + bs > size) continue;
-                    if (fileBox + bs + 8 <= size && !isPlausibleBoxAt(raf, fileBox + bs, size)) continue;
-                    return fileBox;
-                }
-                int carry = Math.min(16, total);
-                System.arraycopy(buf, total - carry, buf, 0, carry);
-                base = base + total - carry;
-                filled = carry;
-            }
-        }
-        return -1;
-    }
-
-    /** pos 处是否是 [size][ftyp] 的 MP4 box 头(给 XMP 声明长度定位用)。 */
-    private static boolean isMp4BoxStart(RandomAccessFile raf, long pos) {
-        try {
-            byte[] b = new byte[8];
-            raf.seek(pos);
-            raf.readFully(b);
-            long bs = ((b[0] & 0xFFL) << 24) | ((b[1] & 0xFFL) << 16) | ((b[2] & 0xFFL) << 8) | (b[3] & 0xFFL);
-            return bs >= 16 && b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p';
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /** pos 处的 box 头(size 合法且类型是可打印 ASCII),用于排除 ftyp 假命中。 */
-    private static boolean isPlausibleBoxAt(RandomAccessFile raf, long pos, long fileSize) {
-        try {
-            byte[] b = new byte[8];
-            raf.seek(pos);
-            raf.readFully(b);
-            long bs = ((b[0] & 0xFFL) << 24) | ((b[1] & 0xFFL) << 16) | ((b[2] & 0xFFL) << 8) | (b[3] & 0xFFL);
-            if (bs < 8 || pos + bs > fileSize) return false;
-            for (int i = 4; i < 8; i++) {
-                if (b[i] < 0x20 || b[i] > 0x7E) return false;
-            }
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    private static int indexOf(byte[] hay, byte[] needle) {
-        outer:
-        for (int i = 0; i + needle.length <= hay.length; i++) {
-            for (int j = 0; j < needle.length; j++) {
-                if (hay[i + j] != needle[j]) continue outer;
-            }
-            return i;
-        }
-        return -1;
+    static File extract(String src) throws java.io.IOException {
+        return EmbeddedVideo.extract(new File(src), CACHE_DIR);
     }
 
     private static int px(Activity a, float dp) {

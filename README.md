@@ -15,7 +15,7 @@
   <a href="https://github.com/mingyu0401/LiveXP">GitHub Star ⭐</a>
 </p>
 
-<p align="center">v1.78 (95) · AGPL-3.0 · By 明雨</p>
+<p align="center">v1.79 (96) · AGPL-3.0 · By 明雨</p>
 
 ## 功能介绍
 

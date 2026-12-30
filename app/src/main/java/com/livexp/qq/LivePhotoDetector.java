@@ -39,7 +39,6 @@ public final class LivePhotoDetector {
     private static final byte[] NEEDLE_MICRO_VIDEO = "MicroVideo".getBytes();
     private static final byte[] NEEDLE_MOTION_PHOTO = "MotionPhoto".getBytes();
     private static final byte[] NEEDLE_SAMSUNG_TRAILER = "MotionPhoto_Data".getBytes();
-    private static final byte[] NEEDLE_FTYP = "ftyp".getBytes();
 
     private static final Set<String> dumpedKeys = ConcurrentHashMap.newKeySet();
     private static final int DUMP_CAP = 300;
@@ -816,7 +815,7 @@ public final class LivePhotoDetector {
                     raf.readFully(tail);
                     if (indexOf(tail, NEEDLE_SAMSUNG_TRAILER) >= 0) return true;
                     // 苹果实况图:JPEG 内嵌 QuickTime MOV(文件中段出现 ftyp 盒)。流式全文件找。
-                    return containsChunked(raf, NEEDLE_FTYP);
+                    return EmbeddedVideo.findFtypStart(file, len) > 0;
                 }
             }
         } catch (Throwable ignored) {
@@ -833,37 +832,6 @@ public final class LivePhotoDetector {
             return i;
         }
         return -1;
-    }
-
-    private static int indexOf(byte[] haystack, int off, int len, byte[] needle) {
-        outer:
-        for (int i = off; i + needle.length <= off + len; i++) {
-            for (int j = 0; j < needle.length; j++) {
-                if (haystack[i + j] != needle[j]) continue outer;
-            }
-            return i;
-        }
-        return -1;
-    }
-
-    private static boolean containsChunked(RandomAccessFile raf, byte[] needle) throws java.io.IOException {
-        long len = raf.length();
-        int chunk = 1024 * 1024;
-        byte[] buf = new byte[chunk];
-        int overlap = needle.length - 1;
-        long filePos = 0;
-        int carry = 0;
-        while (filePos < len) {
-            raf.seek(filePos);
-            int n = raf.read(buf, carry, chunk - carry);
-            if (n <= 0) break;
-            int total = carry + n;
-            if (indexOf(buf, 0, total, needle) >= 0) return true;
-            carry = Math.min(overlap, total);
-            System.arraycopy(buf, total - carry, buf, 0, carry);
-            filePos += n;
-        }
-        return false;
     }
 
     /** 每张图只在日志里 dump 一次 PicElement 全部字段,继续积累校准数据。 */

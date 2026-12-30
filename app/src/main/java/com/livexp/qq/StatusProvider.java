@@ -31,7 +31,7 @@ public class StatusProvider extends ContentProvider {
         SharedPreferences sp = ctx.getSharedPreferences(StatusReceiver.PREFS, Context.MODE_PRIVATE);
         // 必须同步落盘:provider 调用结束后本进程可能立刻被冻结/回收,apply() 的异步写入会丢,
         // 独立 App 便永远读不到心跳、一直显示未激活。
-        sp.edit()
+        boolean saved = sp.edit()
                 .putLong("ts", extras.getLong("ts", System.currentTimeMillis()))
                 .putString("lsposed", extras.getString("lsposed"))
                 .putInt("api", extras.getInt("api", -1))
@@ -39,7 +39,7 @@ public class StatusProvider extends ContentProvider {
                 .putLong("threshold", extras.getLong("threshold", -1))
                 .putString("forwardSummary", extras.getString("forwardSummary"))
                 .commit();
-        out.putBoolean("ok", true);
+        out.putBoolean("ok", saved);
         return out;
     }
 

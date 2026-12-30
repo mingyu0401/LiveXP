@@ -936,60 +936,59 @@ public final class LiveComposer {
             cv.put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/LiveXP");
             cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
         } else {
-            cv.put(MediaStore.MediaColumns.DATA, new File(TMP_DIR, name).getAbsolutePath());
+            if (!TMP_DIR.isDirectory() && !TMP_DIR.mkdirs() && !TMP_DIR.isDirectory()) {
+                throw new IllegalStateException("媒体库临时目录创建失败");
+            }
+            // API 27/28 直接写入 DATA 指定的文件，目标必须与输入文件分开。
+            File copy = new File(TMP_DIR, "livexp_store_" + java.util.UUID.randomUUID() + ".mp4");
+            cv.put(MediaStore.MediaColumns.DATA, copy.getAbsolutePath());
         }
         android.net.Uri uri = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv);
         if (uri == null) throw new IllegalStateException("MediaStore insert 返回 null");
-        try (java.io.OutputStream os = cr.openOutputStream(uri);
-             java.io.InputStream is = new java.io.FileInputStream(out.file)) {
-            if (os == null) throw new IllegalStateException("媒体库输出流打不开");
-            byte[] buf = new byte[128 * 1024];
-            int n;
-            while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
-            os.flush();
-        } catch (Throwable t) {
-            try {
-                cr.delete(uri, null, null);
-            } catch (Throwable ignored) {
+        boolean published = false;
+        try {
+            try (java.io.InputStream is = new java.io.FileInputStream(out.file);
+                 java.io.OutputStream os = cr.openOutputStream(uri)) {
+                if (os == null) throw new IllegalStateException("媒体库输出流打不开");
+                byte[] buf = new byte[128 * 1024];
+                int n;
+                while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
             }
-            throw new IllegalStateException("写入媒体库失败: " + t);
-        }
-        long id = -1;
-        String dataPath = null;
-        android.database.Cursor c = cr.query(uri,
-                new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA},
-                null, null, null);
-        if (c != null) {
-            try {
-                if (c.moveToFirst()) {
+            long id = -1;
+            String dataPath = null;
+            try (android.database.Cursor c = cr.query(uri,
+                    new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA},
+                    null, null, null)) {
+                if (c != null && c.moveToFirst()) {
                     id = c.getLong(0);
                     dataPath = c.getString(1);
                 }
-            } finally {
-                c.close();
+            }
+            if (id < 0) throw new IllegalStateException("拿不到媒体库 _id");
+
+            // 部分 ROM 会改写 DATA 列，落点异常时仍把实际文件路径交给 QQ。
+            if (dataPath != null && !out.file.getAbsolutePath().equals(dataPath)) {
+                File landed = new File(dataPath);
+                if (!landed.isFile() || landed.length() != out.file.length()) {
+                    Log.i("媒体库 DATA 落点异常,改用实际文件 path=" + out.file.getAbsolutePath()
+                            + " data=" + dataPath);
+                    dataPath = null;
+                }
+            }
+            out.storeUri = uri;
+            out.storeId = id;
+            out.storePath = dataPath == null ? out.file.getAbsolutePath() : dataPath;
+            published = true;
+        } finally {
+            if (!published) {
+                try {
+                    cr.delete(uri, null, null);
+                } catch (Exception e) {
+                    Log.i("媒体库发布失败后无法清理: " + e);
+                }
             }
         }
-        if (id < 0) {
-            try {
-                cr.delete(uri, null, null);
-            } catch (Throwable ignored) {
-            }
-            throw new IllegalStateException("拿不到媒体库 _id");
-        }
-        if (dataPath == null) dataPath = out.file.getAbsolutePath();
-        // 部分 ROM 会改写 DATA 列。落点不是我们这份文件时仍按实际文件路径交给 QQ,
-        // 避免 QQ 拿着一个不存在/被改写的路径去读,最后按图片发出去。
-        File landed = new File(dataPath);
-        if (!out.file.getAbsolutePath().equals(dataPath)
-                && (!landed.isFile() || landed.length() != out.file.length())) {
-            Log.i("媒体库 DATA 落点异常,改用实际文件 path=" + out.file.getAbsolutePath()
-                    + " data=" + dataPath);
-            dataPath = out.file.getAbsolutePath();
-        }
-        out.storeUri = uri;
-        out.storeId = id;
-        out.storePath = dataPath;
-        Log.i("已发布到媒体库 id=" + id + " uri=" + uri + " path=" + dataPath);
+        Log.i("已发布到媒体库 id=" + out.storeId + " uri=" + uri + " path=" + out.storePath);
     }
 
     /**
