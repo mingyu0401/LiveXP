@@ -17,18 +17,6 @@
 
 <p align="center">v1.78 (95) · AGPL-3.0 · By 明雨</p>
 
-<details>
-<summary><img src="assets/qq-group.svg" alt="QQ群 · 展开复制群号" height="32"></summary>
-
-点击群号右侧的复制按钮。
-
-```text
-923820659
-```
-
-</details>
-
-
 ## 功能介绍
 
 | 功能 | 体验 |
